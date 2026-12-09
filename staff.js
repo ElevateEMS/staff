@@ -149,14 +149,15 @@ function hourlyCard(c) {
   const range = h.start ? `${longDay(h.start)} – ${longDay(h.end)}` : '';
   const shift = x => {
     if (ed && ed.row === x.row) return hourlyForm(c, ed);
-    const btns = !locked && !x.paid && h.setUp ? `<span class="h-btns"><button class="btn small" data-act="hEdit" data-cohort="${esc(c.cohort)}" data-row="${x.row}">Change</button>
-      <button class="link danger" data-act="hDel" data-cohort="${esc(c.cohort)}" data-row="${x.row}">Delete</button></span>` : x.paid ? `<span class="tag sage">Paid${x.check ? ' · #' + esc(x.check) : ''}</span>` : '';
+    const btns = !locked && !x.paid && h.setUp ? `<span class="h-btns"><button class="btn small" data-act="hEdit" data-cohort="${esc(c.cohort)}" data-row="${x.row}">Edit</button>
+      <button class="h-x" data-act="hDel" data-cohort="${esc(c.cohort)}" data-row="${x.row}" aria-label="Delete this shift" title="Delete">×</button></span>` : x.paid ? `<span class="tag sage">Paid${x.check ? ' · #' + esc(x.check) : ''}</span>` : '';
+    // (the note: one line, "…" when it doesn't fit; tap it for the whole thing)
     return `<li class="day"><div class="day-top"><b>${longDay(x.date)}</b><b>${money(x.total)}</b></div>
-      <div class="day-row"><span>${mil(x.start)}–${mil(x.end)} · ${x.hours} hrs${x.did ? `<br><span class="muted small">${esc(x.did)}</span>` : ''}</span>${btns}</div></li>`;
+      <div class="day-row h-row"><span class="h-what">${mil(x.start)}–${mil(x.end)} · ${x.hours} hrs${x.did ? `<button class="h-did-btn" data-act="hNote" data-cohort="${esc(c.cohort)}" data-row="${x.row}">${esc(x.did)}</button>` : ''}</span>${btns}</div></li>`;
   };
   const sign = h.signed
-    ? `<p class="h-signed"><span class="tag sage">Signed ✓</span> ${longDay(String(h.signedAt).slice(0, 10))}. Your hours are locked. Need a change? Reach out to Nick or Bella.</p>`
-    : h.shifts.length && h.setUp ? `<div class="h-final">${h.wasSigned ? '<p class="fix-note">A shift was changed after you signed. Please look it over and sign again.</p>' : '<p class="muted small">All done with this work? Sign once for all of your shifts. After that they lock.</p>'}
+    ? `<p class="h-signed"><span class="tag sage">Signed ✓</span> ${longDay(new Date(h.signedAt).toLocaleDateString('en-CA'))}. Your hours are locked. Need a change? Reach out to Nick or Bella.</p>`
+    : h.shifts.length && h.setUp ? `<div class="h-final">${h.wasSigned ? '<p class="fix-note">A shift was changed after you signed. Please look it over and sign again.</p>' : ''}
       <button class="btn primary" data-act="hSign" data-cohort="${esc(c.cohort)}" ${S.busy || ed ? 'disabled' : ''}>Finalize &amp; sign</button></div>` : '';
   return `<section class="box hourly-box">
     <div class="box-head"><h2>${esc(h.what)}</h2>${h.signed ? '<span class="tag sage">Signed</span>' : '<span class="tag">Hourly</span>'}</div>
@@ -574,15 +575,23 @@ document.addEventListener('click', async e => {
       catch (err) { toast(err.message); }
       S.busy = false; render(); break;
     }
+    case 'hNote': { // the whole note
+      const x = hShift(d.cohort, d.row);
+      await askPop(longDay(x.date), `<p class="muted small">${mil(x.start)}–${mil(x.end)} · ${x.hours} hrs · ${money(x.total)}</p><p class="h-full">${esc(x.did)}</p>`, [['Close', 'primary', true]]);
+      break;
+    }
     case 'hDel': {
-      if (!confirm('Delete this shift?')) return;
+      const x = hShift(d.cohort, d.row);
+      const ok = await askPop('Delete this work?', `<p>Are you sure you want to delete this work from your timesheet?</p>
+        <p class="h-del-what"><b>${longDay(x.date)}</b> · ${mil(x.start)}–${mil(x.end)} · ${x.hours} hrs${x.did ? `<br><span class="muted small">${esc(x.did)}</span>` : ''}</p>`, [['Cancel', '', false], ['Delete', 'danger', true]]);
+      if (!ok) return;
       S.busy = true; render();
       try { S.me = await call('hourlyDelete', { cohort: d.cohort, row: Number(d.row) }); keepMe(S.me); toast('Deleted.'); } catch (err) { toast(err.message); }
       S.busy = false; render(); break;
     }
     case 'hSign': {
       const c = S.me.cohorts.find(x => x.cohort === d.cohort), h = c && c.hourly; if (!h) break;
-      const png = await signPad('Finalize your hours', `${h.what}: ${h.shifts.length} shift${h.shifts.length === 1 ? '' : 's'} · ${h.hours} hrs · ${money(h.total)}. Once you sign, these lock.`, 'Sign & finalize');
+      const png = await signPad('Finalize your hours', `${h.what}: ${h.shifts.length} shift${h.shifts.length === 1 ? '' : 's'} · ${h.hours} hrs · ${money(h.total)}. Sign once for all of your shifts. Once you sign, they lock. Need a change after that? Reach out to Nick or Bella.`, 'Sign & finalize');
       if (!png) return;
       S.busy = true; render();
       try { S.me = await call('hourlySign', { cohort: d.cohort, png }); keepMe(S.me); toast('Signed. Thank you!'); } catch (err) { toast(err.message); }
@@ -678,6 +687,20 @@ async function sendW9() {
 /* ---------- Signature pop-up ---------- */
 // Signing today's day before 1600 (by the phone's clock): make sure the shift is really over first.
 const tooEarly = date => { const n = new Date(), today = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; return date === today && n.getHours() < 16; };
+// A small pop-up (title, its words as HTML, buttons as [label, 'primary' | 'danger' | '', what it answers]).
+function askPop(title, html, buttons) {
+  return new Promise(done => {
+    const wrap = document.createElement('div');
+    wrap.className = 'sig-overlay';
+    wrap.innerHTML = `<div class="sig-modal ask"><div class="sig-head"><h2>${esc(title)}</h2><button class="sig-x" data-x aria-label="Close">×</button></div>${html}
+      <div class="sig-foot">${buttons.map(([l, k], i) => `<button class="btn ${k}" data-i="${i}">${esc(l)}</button>`).join('')}</div></div>`;
+    document.body.appendChild(wrap);
+    const close = v => { wrap.remove(); done(v); };
+    wrap.querySelectorAll('[data-i]').forEach(b => { b.onclick = () => close(buttons[+b.dataset.i][2]); });
+    wrap.querySelector('[data-x]').onclick = () => close(false);
+    wrap.addEventListener('click', e => { if (e.target === wrap) close(false); });
+  });
+}
 function shiftDone() {
   return new Promise(done => {
     const wrap = document.createElement('div');

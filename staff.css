@@ -258,3 +258,13 @@ html.fit-lock, html.fit-lock body { overflow: hidden; overscroll-behavior: none;
 .hourly-box .h-final { margin-top: 12px; display: grid; gap: 8px; }
 .hourly-box .h-signed { margin: 12px 0 0; font-size: 14px; }
 @media (max-width: 420px) { .h-form .h-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .h-form .h-grid label:first-child { grid-column: 1 / -1; } }
+
+/* v45: hourly shift rows on a phone: the note is one line ("…", tap for all of it); Edit + × always fit */
+.hourly-box .h-row > .h-what { white-space: normal; min-width: 0; flex: 1 1 auto; }
+.hourly-box .h-did-btn { display: block; max-width: 100%; margin-top: 2px; padding: 0; border: 0; background: none; font: inherit; font-size: 13px; color: var(--muted, #7a6b62); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.hourly-box .h-btns { flex: 0 0 auto; gap: 8px; }
+.hourly-box .h-x { width: 34px; height: 34px; border: 0; border-radius: 50%; background: none; font-size: 24px; line-height: 1; color: var(--muted, #7a6b62); cursor: pointer; }
+.hourly-box .h-x:hover { background: rgba(0, 0, 0, .06); color: #b54708; }
+.sig-modal .h-full { margin: 10px 0 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sig-modal .h-del-what { padding: 10px 12px; border-radius: 8px; background: rgba(0, 0, 0, .04); }
+.sig-modal .btn.danger { background: #b54708; border-color: #b54708; color: #fff; }
