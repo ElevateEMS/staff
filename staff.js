@@ -591,7 +591,7 @@ document.addEventListener('click', async e => {
     }
     case 'hSign': {
       const c = S.me.cohorts.find(x => x.cohort === d.cohort), h = c && c.hourly; if (!h) break;
-      const png = await signPad('Finalize your hours', `${h.what}: ${h.shifts.length} shift${h.shifts.length === 1 ? '' : 's'} · ${h.hours} hrs · ${money(h.total)}. Sign once for all of your shifts. Once you sign, they lock. Need a change after that? Reach out to Nick or Bella.`, 'Sign & finalize');
+      const png = await signPad('Finalize your hours', `${h.what}: ${h.shifts.length} shift${h.shifts.length === 1 ? '' : 's'} · ${h.hours} hrs · ${money(h.total)}. Sign once for all of your shifts. Once you sign, they lock and are submitted for payment.`, 'Sign & finalize');
       if (!png) return;
       S.busy = true; render();
       try { S.me = await call('hourlySign', { cohort: d.cohort, png }); keepMe(S.me); toast('Signed. Thank you!'); } catch (err) { toast(err.message); }
