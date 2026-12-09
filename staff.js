@@ -125,11 +125,13 @@ function homeView() {
 // Timesheet: each cohort's days. Days that haven't come yet are grayed out; each day is signed when it's filled in.
 function timeView() {
   const list = S.me.cohorts.filter(c => c.days.length || c.flats.length || (c.others || []).length);
+  const hourly = S.me.cohorts.filter(c => c.hourly).map(hourlyCard).join('');
+  if (!list.length && hourly) return hourly;
   if (!list.length) return `<section class="box"><p class="empty">You're not on a Staffing schedule right now. If you should be, reach out to Nick or Bella, then tap the refresh button at the top.</p></section>`;
   const fixes = [];
   list.forEach(c => c.days.filter(d => d.needsSig && d.fix).forEach(d => fixes.push(d)));
   const banner = fixes.length ? `<div class="banner">${esc(fixes[0].fix.by)} corrected ${fixes.length === 1 ? 'a day' : fixes.length + ' days'} on your timesheet. Please review and sign ${fixes.length === 1 ? 'it' : 'them'} below. Doesn't look right? Notify Nick or Bella first.</div>` : '';
-  return banner + list.map(c => `<section class="box">
+  return banner + hourly + list.map(c => `<section class="box">
     <div class="box-head"><h2>${esc(c.cohort)} Academy Week</h2>${c.paid ? '<span class="tag sage">Paid</span>' : c.total ? '<span class="tag">Not paid yet</span>' : ''}</div>
     <ul class="days">${c.days.map(d => dayRow(c, d)).join('')}
       ${(c.others || []).filter(o => !c.flats.some(f => f.date === o.date && f.desc === o.what)).map(o => `<li class="day flat ${o.date > S.me.today ? 'future' : ''}"><div class="day-top"><b>${longDay(o.date)}</b><b>${o.unpaid ? '' : money(o.amount)}</b></div>
@@ -139,6 +141,45 @@ function timeView() {
     </ul>
     <div class="total-row"><span>Total</span><b>${money(c.total)}</b></div>
   </section>`).join('');
+}
+// Hourly work (set up by Bella/Nick for one cohort's pay): log each shift (a day in their range, start/end, what you
+// did), then Finalize & sign once when you're done. Signed = locked (Bella/Nick can reopen it).
+function hourlyCard(c) {
+  const h = c.hourly, ed = S.hEdit && S.hEdit.cohort === c.cohort ? S.hEdit : null, locked = h.signed;
+  const range = h.start ? `${longDay(h.start)} – ${longDay(h.end)}` : '';
+  const shift = x => {
+    if (ed && ed.row === x.row) return hourlyForm(c, ed);
+    const btns = !locked && !x.paid && h.setUp ? `<span class="h-btns"><button class="btn small" data-act="hEdit" data-cohort="${esc(c.cohort)}" data-row="${x.row}">Change</button>
+      <button class="link danger" data-act="hDel" data-cohort="${esc(c.cohort)}" data-row="${x.row}">Delete</button></span>` : x.paid ? `<span class="tag sage">Paid${x.check ? ' · #' + esc(x.check) : ''}</span>` : '';
+    return `<li class="day"><div class="day-top"><b>${longDay(x.date)}</b><b>${money(x.total)}</b></div>
+      <div class="day-row"><span>${mil(x.start)}–${mil(x.end)} · ${x.hours} hrs${x.did ? `<br><span class="muted small">${esc(x.did)}</span>` : ''}</span>${btns}</div></li>`;
+  };
+  const sign = h.signed
+    ? `<p class="h-signed"><span class="tag sage">Signed ✓</span> ${longDay(String(h.signedAt).slice(0, 10))}. Your hours are locked. Need a change? Reach out to Nick or Bella.</p>`
+    : h.shifts.length && h.setUp ? `<div class="h-final">${h.wasSigned ? '<p class="fix-note">A shift was changed after you signed. Please look it over and sign again.</p>' : '<p class="muted small">All done with this work? Sign once for all of your shifts. After that they lock.</p>'}
+      <button class="btn primary" data-act="hSign" data-cohort="${esc(c.cohort)}" ${S.busy || ed ? 'disabled' : ''}>Finalize &amp; sign</button></div>` : '';
+  return `<section class="box hourly-box">
+    <div class="box-head"><h2>${esc(h.what)}</h2>${h.signed ? '<span class="tag sage">Signed</span>' : '<span class="tag">Hourly</span>'}</div>
+    <p class="muted small h-sub">${esc(c.cohort)} · ${money(h.rate)}/hr${range ? ` · log days ${range}` : ''}</p>
+    <ul class="days">${h.shifts.map(shift).join('') || (ed && !ed.row ? '' : '<li class="day"><p class="muted small">No hours logged yet.</p></li>')}
+      ${ed && !ed.row ? hourlyForm(c, ed) : ''}</ul>
+    ${!locked && h.setUp && !ed ? `<button class="btn small h-add" data-act="hNew" data-cohort="${esc(c.cohort)}">+ Log hours</button>` : ''}
+    <div class="total-row"><span>Total · ${h.hours} hrs</span><b>${money(h.total)}</b></div>
+    ${sign}
+  </section>`;
+}
+function hourlyForm(c, ed) {
+  const h = c.hourly, hrs = hoursOf(hm(ed.start), hm(ed.end)), max = h.end < S.me.today ? h.end : S.me.today;
+  return `<li class="day editing h-form">
+    <div class="h-grid">
+      <label>Date<input type="date" data-hf="date" min="${h.start}" max="${max}" value="${esc(ed.date)}"></label>
+      <label>Start<input type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="0900" data-hf="start" value="${esc(ed.start)}"></label>
+      <label>End<input type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="1200" data-hf="end" value="${esc(ed.end)}"></label>
+    </div>
+    <label class="h-did">What did you do?<input type="text" data-hf="did" maxlength="140" placeholder="Like: packed bags, made binders" value="${esc(ed.did)}"></label>
+    <div class="h-foot"><span class="h-amt">${hrs ? `${hrs} hrs · ${money(hrs * h.rate)}` : ''}</span>
+      <button class="link" data-act="hCancel">Cancel</button><button class="btn primary small" data-act="hSave" ${S.busy ? 'disabled' : ''}>${S.busy ? 'Saving…' : 'Save'}</button></div>
+  </li>`;
 }
 // Each day: date (+ scheduled hours) with the amount (or a tag) on the right; role + rate under it; then one row of
 // worked times with the button on the right.
@@ -519,6 +560,34 @@ document.addEventListener('click', async e => {
     case 'w9send': sendW9(); break;
     case 'edit': { const [cohort, date] = d.k.split('|'); const day = findDay(cohort, date); S.edit[d.k] = { start: mil(day.start), end: mil(day.end) }; render(); break; }
     case 'cancelEdit': delete S.edit[d.k]; render(); break;
+    case 'hNew': S.hEdit = { cohort: d.cohort, row: 0, date: S.me.today, start: '', end: '', did: '' }; render(); break;
+    case 'hEdit': { const x = hShift(d.cohort, d.row); S.hEdit = { cohort: d.cohort, row: Number(d.row), date: x.date, start: mil(x.start), end: mil(x.end), did: x.did || '' }; render(); break; }
+    case 'hCancel': S.hEdit = null; render(); break;
+    case 'hSave': {
+      const ed = S.hEdit; if (!ed) break;
+      const start = hm(ed.start), end = hm(ed.end);
+      if (!ed.date) { toast('Pick the date.'); return; }
+      if (!start || !end) { toast('Type your start and end time, like 0900 and 1230.'); return; }
+      if (!hoursOf(start, end)) { toast('The end time has to be after the start time.'); return; }
+      S.busy = true; render();
+      try { S.me = await call('hourlySave', { cohort: ed.cohort, row: ed.row || 0, date: ed.date, start, end, did: ed.did.trim() }); keepMe(S.me); S.hEdit = null; toast('Saved.'); }
+      catch (err) { toast(err.message); }
+      S.busy = false; render(); break;
+    }
+    case 'hDel': {
+      if (!confirm('Delete this shift?')) return;
+      S.busy = true; render();
+      try { S.me = await call('hourlyDelete', { cohort: d.cohort, row: Number(d.row) }); keepMe(S.me); toast('Deleted.'); } catch (err) { toast(err.message); }
+      S.busy = false; render(); break;
+    }
+    case 'hSign': {
+      const c = S.me.cohorts.find(x => x.cohort === d.cohort), h = c && c.hourly; if (!h) break;
+      const png = await signPad('Finalize your hours', `${h.what}: ${h.shifts.length} shift${h.shifts.length === 1 ? '' : 's'} · ${h.hours} hrs · ${money(h.total)}. Once you sign, these lock.`, 'Sign & finalize');
+      if (!png) return;
+      S.busy = true; render();
+      try { S.me = await call('hourlySign', { cohort: d.cohort, png }); keepMe(S.me); toast('Signed. Thank you!'); } catch (err) { toast(err.message); }
+      S.busy = false; render(); break;
+    }
     case 'sign': { // their times (or a correction as it is) + their signature
       const k = d.cohort + '|' + d.date, day = findDay(d.cohort, d.date), correction = day.row && day.needsSig;
       let start = '', end = '';
@@ -553,12 +622,22 @@ document.addEventListener('click', async e => {
     }
   }
 });
+const hShift = (cohort, row) => ((S.me.cohorts.find(c => c.cohort === cohort) || {}).hourly || { shifts: [] }).shifts.find(x => x.row === Number(row)) || {};
 const findDay = (cohort, date) => (S.me.cohorts.find(c => c.cohort === cohort) || { days: [] }).days.find(x => x.date === date) || {};
 
 // Typing times: kept per day, and the hours/$ update as they change.
 document.addEventListener('input', e => {
   const t = e.target;
   if (t.name && t.closest('form[data-form]')) { S.vals[t.name] = t.value; return; }
+  if (t.dataset && t.dataset.hf && S.hEdit) { // hourly work: the shift being typed
+    let v = t.value;
+    if (t.dataset.hf === 'start' || t.dataset.hf === 'end') { v = v.replace(/\D/g, '').slice(0, 4); if (t.value !== v) t.value = v; }
+    S.hEdit[t.dataset.hf] = v;
+    const c = S.me.cohorts.find(x => x.cohort === S.hEdit.cohort), hrs = hoursOf(hm(S.hEdit.start), hm(S.hEdit.end)), out = t.closest('.h-form').querySelector('.h-amt');
+    if (out && c) out.textContent = hrs ? `${hrs} hrs · ${money(hrs * c.hourly.rate)}` : '';
+    if (t.dataset.hf === 'start' && v.length === 4) { const nx = t.closest('.h-form').querySelector('[data-hf="end"]'); if (nx && !nx.value) nx.focus(); }
+    return;
+  }
   if (!t.dataset || !t.dataset.k || !t.dataset.f) return;
   const [cohort, date] = t.dataset.k.split('|'), day = findDay(cohort, date);
   const ed = S.edit[t.dataset.k] = S.edit[t.dataset.k] || { start: mil(day.start), end: mil(day.end) };
@@ -577,6 +656,7 @@ document.addEventListener('change', e => {
 // "745" → "0745" when they leave the box.
 document.addEventListener('focusout', e => {
   const t = e.target;
+  if (t.dataset && (t.dataset.hf === 'start' || t.dataset.hf === 'end') && S.hEdit) { const v = hm(t.value); if (v && mil(v) !== t.value) { t.value = mil(v); S.hEdit[t.dataset.hf] = t.value; } return; }
   if (!t.dataset || !t.dataset.k || !t.dataset.f) return;
   const v = hm(t.value);
   if (v && mil(v) !== t.value) { t.value = mil(v); (S.edit[t.dataset.k] || {})[t.dataset.f] = t.value; }
@@ -637,6 +717,8 @@ function sampleCall(action, p) {
     name: 'Jason Kearney', today: iso(t), w9: { on: !!window.sampleW9, date: iso(t) }, requester: 'Elevate EMS, LLC\n8401 Mayland Dr #6015\nRichmond, VA 23294', rates: { 'EC & Equivalent': 35, 'Non-Certified Instructor': 30, Assistant: 25, Patient: 17.5 },
     info: { phone: '609-850-1006', email: 'jason@example.com', emergency: { name: 'Jane Kearney', phone: '609-555-0100', relation: 'Mom' } },
     cohorts: [{ cohort: 'Spring 2027', total: 255, unpaid: 255, paid: false, flats: [],
+      hourly: window.sampleHourly || (window.sampleHourly = { what: 'Academy Week prep', rate: 17.5, start: back(10), end: back(-5), setUp: true, signed: false, wasSigned: false, signedAt: '',
+        shifts: [{ row: 40, date: back(3), start: '09:00', end: '12:30', hours: 3.5, rate: 17.5, total: 61.25, did: 'Packed student bags', paid: false }], hours: 3.5, total: 61.25 }),
       days: [
         { n: 1, date: back(3), sched: '0800–1700', role: 'Non-Certified Instructor', rate: 30, start: '08:00', end: '16:30', hours: 8.5, total: 255, row: 5, canEdit: true, editable: true, signed: true },
         { n: 2, date: back(2), sched: '0800–1700', role: 'Non-Certified Instructor', rate: 30, start: '08:00', end: '17:00', hours: 9, total: 270, row: 6, canEdit: true, editable: true, needsSig: true, fix: { by: 'Bella', from: '0800–1630' } },
@@ -652,6 +734,15 @@ function sampleCall(action, p) {
   if (action === 'forgot') return Promise.resolve({ message: 'If that email has an account, a reset link is on its way. It works for an hour.' });
   if (action === 'submitW9') { window.sampleW9 = p.pdf; return Promise.resolve(me()); }
   if (action === 'saveAvail') { window.SAVES = (window.SAVES || 0) + 1; const wk = me().avail.find(w => w.cohort === p.cohort); (p.days || []).forEach(x => Object.assign(wk.days.find(y => y.date === x.date), { s: x.s, note: x.note, by: '' })); return new Promise(r => setTimeout(() => r({ avail: {} }), 900)); }
+  if (action === 'hourlySave' || action === 'hourlyDelete' || action === 'hourlySign') {
+    const h = window.sampleHourly;
+    if (action === 'hourlySign') { h.signed = true; h.signedAt = new Date().toISOString(); }
+    else if (action === 'hourlyDelete') h.shifts = h.shifts.filter(x => x.row !== p.row);
+    else { const hrs = hoursOf(p.start, p.end), x = { row: p.row || Math.round(Math.random() * 1e6), date: p.date, start: p.start, end: p.end, hours: hrs, rate: h.rate, total: hrs * h.rate, did: p.did, paid: false };
+      h.shifts = h.shifts.filter(y => y.row !== x.row).concat(x).sort((a, b) => a.date < b.date ? -1 : 1); }
+    h.hours = h.shifts.reduce((a, x) => a + x.hours, 0); h.total = h.shifts.reduce((a, x) => a + x.total, 0);
+    return Promise.resolve(me());
+  }
   if (action === 'changePassword') return Promise.resolve({ session: 'sample', message: 'Password changed.' });
   return Promise.resolve(me());
 }
