@@ -200,7 +200,7 @@ function dayRow(c, d) {
   }
   if (d.paid || (!d.canEdit && d.row)) return `<li class="day">${dayHead(d, amtOf(d.total), signedTag(d) + (d.paid ? `<span class="tag sage">Paid${d.check ? ' · #' + esc(d.check) : ''}</span>` : ''))}<div class="day-row"><span>${d.start ? worked : d.hours + ' hrs'}</span></div></li>`;
   if (!ed && d.row) return `<li class="day">${dayHead(d, amtOf(d.total), signedTag(d))}<div class="day-row"><span>${worked}</span>
-    <button class="btn small" data-act="edit" data-k="${esc(k)}">Change</button></div></li>`;
+    <button class="btn small" data-act="edit" data-k="${esc(k)}">Edit</button></div></li>`;
   if (!d.canEdit) return `<li class="day">${dayHead(d)}<p class="muted small">Reach out to Nick or Bella about this day.</p></li>`;
   const e = ed || { start: mil(d.start), end: mil(d.end) };
   const [ps, pe] = (d.sched || '0800–1700').split('–');
