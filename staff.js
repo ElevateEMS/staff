@@ -125,7 +125,7 @@ function homeView() {
 // Timesheet: each cohort's days. Days that haven't come yet are grayed out; each day is signed when it's filled in.
 function timeView() {
   const list = S.me.cohorts.filter(c => c.days.length || c.flats.length || (c.others || []).length);
-  const hourly = S.me.cohorts.filter(c => c.hourly).map(hourlyCard).join('');
+  const hourly = (S.me.food || []).map(foodCard).join('') + S.me.cohorts.filter(c => c.hourly).map(hourlyCard).join('');
   if (!list.length && hourly) return hourly;
   if (!list.length) return `<section class="box"><p class="empty">You're not on a Staffing schedule right now. If you should be, reach out to Nick or Bella, then tap the refresh button at the top.</p></section>`;
   const fixes = [];
@@ -141,6 +141,31 @@ function timeView() {
     </ul>
     <div class="total-row"><span>Total</span><b>${money(c.total)}</b></div>
   </section>`).join('');
+}
+// Today's food order (Bella/Nick pick who decides): the decider picks the place + menu link + order-by time; then everyone
+// on today's schedule orders here until the order-by time (or until Bella/Nick mark it ordered). Nothing shows before a
+// place is picked (except to the decider).
+function foodCard(f) {
+  const k = f.cohort + '|' + f.date, edPlace = f.picker && (!f.place || S.foodPlaceEd === k) && !f.ordered;
+  const pickForm = `<form class="food-form" data-form="foodPlace" data-cohort="${esc(f.cohort)}" data-date="${f.date}">
+      ${field('fPlace', 'Where from', 'text', `value="${esc(f.place)}" placeholder="Ex. Chipotle on Broad St" autocomplete="off"`)}
+      ${field('fMenu', 'Menu link', 'url', `value="${esc(f.menu)}" placeholder="https://…" autocomplete="off"`)}
+      ${field('fBy', 'Order by', 'text', `value="${esc(f.by)}" placeholder="1100" inputmode="numeric" maxlength="4" autocomplete="off"`)}
+      <div class="food-btns">${f.place ? '<button type="button" class="btn small" data-act="foodPlaceCancel">Cancel</button>' : ''}<button class="btn small primary" ${S.busy ? 'disabled' : ''}>Save</button></div></form>`;
+  if (edPlace) return `<section class="box food-box"><div class="box-head"><h2>You're picking lunch today</h2></div>
+    <p class="muted small">Pick where from and add the menu link. Everyone on today's schedule can order once you save.</p>${pickForm}</section>`;
+  const edOrder = f.open && (!f.mine || S.foodOrderEd === k);
+  const mine = f.mine && !edOrder ? `<div class="food-mine"><span><b>Your order:</b> ${esc(f.mine.order)}${f.mine.notes ? ` <span class="muted">· ${esc(f.mine.notes)}</span>` : ''}</span>
+      ${f.open ? `<button class="btn small" data-act="foodOrderEd" data-k="${esc(k)}">Change</button>` : ''}</div>` : '';
+  const form = edOrder ? `<form class="food-form" data-form="foodOrder" data-cohort="${esc(f.cohort)}" data-date="${f.date}">
+      <label class="field">Your order<textarea id="fOrder" name="fOrder" rows="2" placeholder="Ex. Chicken bowl, white rice, black beans">${esc(f.mine ? f.mine.order : '')}</textarea></label>
+      ${field('fNotes', 'Notes (optional)', 'text', `value="${esc(f.mine ? f.mine.notes : '')}" placeholder="Ex. no onions" autocomplete="off"`)}
+      <div class="food-btns">${f.mine ? '<button type="button" class="btn small" data-act="foodOrderCancel">Cancel</button>' : ''}<button class="btn small primary" ${S.busy ? 'disabled' : ''}>${f.mine ? 'Save' : 'Submit order'}</button></div></form>` : '';
+  const closed = !f.open && !f.mine ? `<p class="muted small">${f.ordered ? 'The food was already ordered.' : 'Ordering is closed.'} Tell Bella or Nick in person.</p>` : '';
+  return `<section class="box food-box"><div class="box-head"><h2>Lunch · ${esc(f.place)}</h2>${f.ordered ? '<span class="tag sage">Ordered</span>' : ''}</div>
+    <p class="food-sub">${f.menu ? `<a href="${esc(f.menu)}" target="_blank" rel="noopener">Menu ↗</a>` : ''}${f.by ? `<span class="muted">${f.menu ? ' · ' : ''}Order by ${esc(f.by)}</span>` : ''}
+      ${f.picker && !f.ordered ? `<button class="link-btn" data-act="foodPlaceEd" data-k="${esc(k)}">Change place</button>` : ''}</p>
+    ${mine}${form}${closed}</section>`;
 }
 // Hourly work (set up by Bella/Nick for one cohort's pay): log each shift (a day in their range, start/end, what you
 // did), then Finalize & sign once when you're done. Signed = locked (Bella/Nick can reopen it).
@@ -521,6 +546,13 @@ document.addEventListener('submit', async e => {
     } else if (kind === 'info') {
       S.me = await call('saveInfo', { phone: v('phone'), email: v('email'), emergency: { name: v('emName'), phone: v('emPhone'), relation: v('emRel') } }); keepMe(S.me);
       S.vals = {}; toast('Saved.');
+    } else if (kind === 'foodPlace') {
+      S.me = await call('foodPlace', { cohort: f.dataset.cohort, date: f.dataset.date, place: v('fPlace'), menu: v('fMenu'), by: v('fBy') }); keepMe(S.me);
+      S.foodPlaceEd = null; S.vals = {}; toast('Saved. Everyone on today\'s schedule can order now.');
+    } else if (kind === 'foodOrder') {
+      if (!v('fOrder').trim()) throw new Error('Type your order first.');
+      S.me = await call('foodOrder', { cohort: f.dataset.cohort, date: f.dataset.date, order: v('fOrder'), notes: v('fNotes') }); keepMe(S.me);
+      S.foodOrderEd = null; S.vals = {}; toast('Order sent.');
     } else if (kind === 'password') {
       const out = await call('changePassword', { old: v('old'), password: v('pw1') });
       S.session = out.session; keep('staff-session', out.session); S.vals = {}; toast(out.message);
@@ -538,6 +570,10 @@ document.addEventListener('click', async e => {
   const d = el.dataset;
   switch (d.act) {
     case 'menu': S.menu = !S.menu; render(); break;
+    case 'foodPlaceEd': S.foodPlaceEd = d.k; S.vals = {}; render(); break;
+    case 'foodPlaceCancel': S.foodPlaceEd = null; S.vals = {}; render(); break;
+    case 'foodOrderEd': S.foodOrderEd = d.k; S.vals = {}; render(); break;
+    case 'foodOrderCancel': S.foodOrderEd = null; S.vals = {}; render(); break;
     case 'homeTipDone': keep('staff-hometip', 'done'); render(); break;
     case 'avWeek': { const m = avOpenMap(); m[d.k] = d.open !== '1'; keep(avOpenKey, JSON.stringify(m)); render(); break; }
     case 'avNote': S.avNote = S.avNote === d.k ? null : d.k; render(); if (S.avNote) setTimeout(() => { const x = document.querySelector('.av-note'); if (x) x.focus(); }, 0); break;
@@ -752,6 +788,7 @@ function sampleCall(action, p) {
     avail: window.sampleAvail || (window.sampleAvail = [
       { cohort: 'Spring 2027', start: back(-40), lockOn: back(-26), locked: false, days: [0, 1, 2, 3, 4].map(i => ({ date: back(-40 - i), label: '', exam: i === 4, s: i === 0 ? 'yes' : i === 2 ? 'maybe' : '', note: i === 2 ? 'Can stay until 1500' : '', by: i === 0 ? 'Bella' : '' })) },
       { cohort: 'Fall 2026', start: back(-10), lockOn: back(4), locked: true, days: [0, 1, 2, 3, 4].map(i => ({ date: back(-10 - i), label: '', exam: i === 4, s: i < 3 ? 'yes' : 'no', note: '', by: '' })) }]),
+    food: [window.sampleFood || (window.sampleFood = { cohort: 'Spring 2027', date: iso(t), picker: true, place: '', menu: '', by: '', ordered: false, open: true, mine: null })],
   });
   if (action === 'login' || action === 'setupAccount' || action === 'reset') return Promise.resolve({ session: 'sample', name: 'Jason Kearney' });
   if (action === 'forgot') return Promise.resolve({ message: 'If that email has an account, a reset link is on its way. It works for an hour.' });
@@ -766,6 +803,8 @@ function sampleCall(action, p) {
     h.hours = h.shifts.reduce((a, x) => a + x.hours, 0); h.total = h.shifts.reduce((a, x) => a + x.total, 0);
     return Promise.resolve(me());
   }
+  if (action === 'foodPlace') { Object.assign(window.sampleFood, { place: p.place, menu: p.menu, by: p.by }); return Promise.resolve(me()); }
+  if (action === 'foodOrder') { window.sampleFood.mine = { order: p.order, notes: p.notes }; return Promise.resolve(me()); }
   if (action === 'changePassword') return Promise.resolve({ session: 'sample', message: 'Password changed.' });
   return Promise.resolve(me());
 }

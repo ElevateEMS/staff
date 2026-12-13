@@ -268,3 +268,11 @@ html.fit-lock, html.fit-lock body { overflow: hidden; overscroll-behavior: none;
 .sig-modal .h-full { margin: 10px 0 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .sig-modal .h-del-what { padding: 10px 12px; border-radius: 8px; background: rgba(0, 0, 0, .04); }
 .sig-modal .btn.danger { background: #b54708; border-color: #b54708; color: #fff; }
+/* Today's food order (Lunch card, top of Timesheet) */
+.food-box { }
+.food-sub { margin: 0 0 10px; font-size: 15px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.food-sub a { color: var(--navy); font-weight: 600; }
+.food-mine { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; }
+.food-btns { display: flex; gap: 8px; }
+.food-form textarea { font-size: 16px; color: var(--ink); padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: #fff; width: 100%; box-sizing: border-box; resize: vertical; }
+.link-btn { border: 0; background: none; padding: 0; margin-left: auto; color: var(--navy); text-decoration: underline; text-underline-offset: 2px; font-size: 13px; cursor: pointer; }
