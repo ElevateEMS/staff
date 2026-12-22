@@ -22,13 +22,37 @@ const S = {
 };
 if (S.resetToken) S.mode = 'reset';
 
-async function call(action, params = {}) {
+/* Inside the Admin app (a helper's Timesheets tile, e.g. Dahlia): no Staff Portal sign-in here. The Admin app hands over its
+   own Google sign-in (postMessage, only from the Admin app's address), the Staff script checks Bella turned Timesheets on
+   for them, and only the Timesheet shows. Nothing is kept on this device. */
+const EMBED = new URLSearchParams(location.search).get('embed') === 'admin';
+const ADMIN_ORIGIN = 'https://admin.elevateemsacademy.com';
+if (EMBED) { S.session = 'embed'; S.tab = 'time'; S.me = null; document.documentElement.classList.add('embed'); }
+let embedToken = '', tokenWait = null;
+function adminToken(fresh) {
+  if (embedToken && !fresh) return Promise.resolve(embedToken);
+  if (!tokenWait) tokenWait = new Promise((ok, fail) => {
+    const t = setTimeout(() => { tokenWait = null; fail(new Error('Open your timesheet from the Admin app.')); }, 10000);
+    const got = e => {
+      if (e.origin !== ADMIN_ORIGIN || !e.data || e.data.type !== 'staffToken') return;
+      clearTimeout(t); removeEventListener('message', got); tokenWait = null; embedToken = e.data.token || ''; ok(embedToken);
+    };
+    addEventListener('message', got);
+    try { parent.postMessage({ type: 'staffToken?' }, ADMIN_ORIGIN); } catch { /* not inside the Admin app */ }
+  });
+  return tokenWait;
+}
+
+async function call(action, params = {}, again = false) {
   if (SAMPLE) return sampleCall(action, params);
   let res;
-  try { res = await fetch(STAFF_SCRIPT_URL, { method: 'POST', body: JSON.stringify({ action, session: S.session, ...params }) }); }
+  const who = EMBED ? { token: await adminToken(again) } : { session: S.session };
+  try { res = await fetch(STAFF_SCRIPT_URL, { method: 'POST', body: JSON.stringify({ action, ...who, ...params }) }); }
   catch { throw new Error('No internet connection. Try again in a minute.'); }
   const out = await res.json();
+  if (EMBED && !out.ok && !again && /sign/i.test(out.error || '')) return call(action, params, true); // (an old sign-in: a fresh one, once)
   if (!out.ok) {
+    if (EMBED) throw new Error(out.error || 'Something went wrong.');
     if (out.signIn) { S.session = null; keep('staff-session', null); S.me = null; keep('staff-me', null); }
     throw new Error(out.error || 'Something went wrong.');
   }
@@ -44,7 +68,8 @@ function toast(msg) {
 /* ---------- Screens ---------- */
 function render() {
   const app = document.getElementById('app');
-  app.innerHTML = S.session && S.me ? homeView() : S.session ? '<p class="loading">Loading your days…</p>' : signedOutView();
+  app.innerHTML = EMBED ? (S.me ? `<main class="wrap">${timeView()}</main>` : `<p class="loading">${S.err ? esc(S.err) : 'Loading your days…'}</p>`)
+    : S.session && S.me ? homeView() : S.session ? '<p class="loading">Loading your days…</p>' : signedOutView();
   // What they'd typed stays put when the page redraws (a wrong password, a save that didn't go through).
   Object.entries(S.vals).forEach(([id, v]) => { const el = app.querySelector('form [name="' + id + '"]'); if (el && el.type !== 'radio' && el.type !== 'checkbox') el.value = v; });
   fitLock(); setTimeout(fitLock, 300); // (again once the W-9 picture has settled)
@@ -514,11 +539,11 @@ async function buildW9(f, png) {
 
 /* ---------- Doing things ---------- */
 // Their last copy (kept on this phone until they sign out) shows right away; the fresh one replaces it.
-const keepMe = me => keep('staff-me', me ? JSON.stringify(me) : null);
+const keepMe = me => { if (!EMBED) keep('staff-me', me ? JSON.stringify(me) : null); };
 let lastLoad = 0;
 async function loadMe() {
   S.loadingMe = true; lastLoad = Date.now(); if (S.me) render();
-  try { S.me = await call('me'); keepMe(S.me); } catch (e) { if (!S.session) S.err = e.message; else toast(e.message); }
+  try { S.me = await call('me'); keepMe(S.me); S.err = ''; } catch (e) { if (!S.session || (EMBED && !S.me)) S.err = e.message; else toast(e.message); }
   S.loadingMe = false; render();
 }
 function signedIn(out) {
@@ -818,6 +843,6 @@ function autoCheck() {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoCheck(); });
 window.addEventListener('pageshow', e => { if (e.persisted) autoCheck(); });
 
-if (S.session) { try { S.me = JSON.parse(keep('staff-me') || 'null'); } catch { S.me = null; } }
+if (S.session && !EMBED) { try { S.me = JSON.parse(keep('staff-me') || 'null'); } catch { S.me = null; } }
 render();
 if (S.session) loadMe();
