@@ -447,9 +447,9 @@ async function renderW9Page() {
   if (S.w9imgLoading) return;
   S.w9imgLoading = true;
   try {
-    await loadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', () => window.pdfjsLib);
+    await loadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', () => window.pdfjsLib, 'sha512-q+4liFwdPC/bNdhUpZx6aXDx/h77yEQtn4I1slHydcbZK34nLaR3cAeYSJshoxIOq3mjEf7xJE8YWIUHMn+oCQ==');
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-    const pdf = await pdfjsLib.getDocument('fw9.pdf').promise, page = await pdf.getPage(1);
+    const pdf = await pdfjsLib.getDocument({ url: 'fw9.pdf', isEvalSupported: false }).promise, page = await pdf.getPage(1);
     const vp = page.getViewport({ scale: 2.2 }), c = document.createElement('canvas');
     c.width = vp.width; c.height = vp.height;
     await page.render({ canvasContext: c.getContext('2d'), viewport: vp, annotationMode: pdfjsLib.AnnotationMode.DISABLE }).promise;
@@ -457,7 +457,8 @@ async function renderW9Page() {
   } catch (e) { toast('Couldn’t open the W-9. Check your connection and try again.'); }
   S.w9imgLoading = false; render();
 }
-const loadScript = (src, ready) => ready() ? Promise.resolve() : new Promise((ok, fail) => { const sc = document.createElement('script'); sc.src = src; sc.onload = ok; sc.onerror = () => fail(new Error('load')); document.head.appendChild(sc); });
+// sri: the file's tamper check (the browser won't run it if the file was changed).
+const loadScript = (src, ready, sri) => ready() ? Promise.resolve() : new Promise((ok, fail) => { const sc = document.createElement('script'); sc.src = src; if (sri) { sc.integrity = sri; sc.crossOrigin = 'anonymous'; } sc.onload = ok; sc.onerror = () => fail(new Error('load')); document.head.appendChild(sc); });
 // Tapping a box: a pop-up with a big box to type in (or the choices).
 function w9Field(k) {
   const d = w9Data(), s = W9_SPOTS[k];
@@ -509,6 +510,7 @@ const fmtTin = (d, tin) => tin === 'ein' ? d.replace(/^(\d{2})(\d{1,7})?$/, (m, 
 let pdfLibLoading = null;
 const loadPdfLib = () => window.PDFLib ? Promise.resolve() : (pdfLibLoading = pdfLibLoading || new Promise((ok, fail) => {
   const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js';
+  sc.integrity = 'sha512-z8IYLHO8bTgFqj+yrPyIJnzBDf7DDhWwiEsk4sY+Oe6J2M+WQequeGS7qioI5vT6rXgVRb4K1UVQC5ER7MKzKQ=='; sc.crossOrigin = 'anonymous'; // (tamper check)
   sc.onload = ok; sc.onerror = () => { pdfLibLoading = null; fail(new Error('Couldn’t load the W-9. Check your connection and try again.')); }; document.head.appendChild(sc);
 }));
 // The official form (fw9.pdf, Rev. March 2024), filled in, signed and dated, page 1 only, flattened.
@@ -799,7 +801,7 @@ function sampleCall(action, p) {
   const t = new Date(), iso = d => d.toISOString().slice(0, 10), back = n => { const d = new Date(t); d.setDate(d.getDate() - n); return iso(d); };
   const me = () => ({
     name: 'Jason Kearney', today: iso(t), w9: { on: !!window.sampleW9, date: iso(t) }, requester: 'Elevate EMS, LLC\n8401 Mayland Dr #6015\nRichmond, VA 23294', rates: { 'EC & Equivalent': 35, 'Non-Certified Instructor': 30, Assistant: 25, Patient: 17.5 },
-    info: { phone: '609-850-1006', email: 'jason@example.com', emergency: { name: 'Jane Kearney', phone: '609-555-0100', relation: 'Mom' } },
+    info: { phone: '804-555-0123', email: 'jason@example.com', emergency: { name: 'Jane Kearney', phone: '609-555-0100', relation: 'Mom' } },
     cohorts: [{ cohort: 'Spring 2027', total: 255, unpaid: 255, paid: false, flats: [],
       hourly: window.sampleHourly || (window.sampleHourly = { what: 'Academy Week prep', rate: 17.5, start: back(10), end: back(-5), setUp: true, signed: false, wasSigned: false, signedAt: '',
         shifts: [{ row: 40, date: back(3), start: '09:00', end: '12:30', hours: 3.5, rate: 17.5, total: 61.25, did: 'Packed student bags', paid: false }], hours: 3.5, total: 61.25 }),
