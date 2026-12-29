@@ -251,13 +251,26 @@ html.fit-lock, html.fit-lock body { overflow: hidden; overscroll-behavior: none;
 .h-form .h-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
 .h-form label { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 13px; color: var(--muted, #7a6b62); }
 .h-form input { font: inherit; font-size: 16px; padding: 8px 10px; border: 1px solid var(--line, #ddd); border-radius: 10px; background: #fff; color: inherit; min-width: 0; width: 100%; box-sizing: border-box; }
-.h-form input[type="date"] { -webkit-appearance: none; appearance: none; display: block; min-height: 40px; text-align: left; }
+.h-form .h-dl { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 13px; color: var(--muted); position: relative; }
+.h-form .h-date { font-size: 16px; min-height: 40px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); text-align: left; cursor: pointer; }
+.h-form .h-date.on { border-color: var(--navy); }
+.h-dp-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; width: 280px; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 28px rgba(2, 39, 61, .18); padding: 10px 12px 12px; }
+.h-dp-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; color: var(--navy); font-size: 15px; }
+.h-dp-head button { width: 34px; height: 34px; border: 0; background: none; font-size: 22px; color: var(--navy); border-radius: 8px; cursor: pointer; }
+.h-dp-head button:disabled { opacity: .25; cursor: default; }
+.h-dp-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.h-dp-grid i { font-style: normal; font-size: 11.5px; font-weight: 600; color: var(--muted); padding: 4px 0; }
+.h-dp-grid button { height: 34px; border: 0; background: none; border-radius: 8px; font-size: 14px; color: var(--ink); cursor: pointer; }
+.h-dp-grid button:hover:not(:disabled) { background: var(--blush-soft); }
+.h-dp-grid button.today { font-weight: 700; color: var(--navy); box-shadow: inset 0 0 0 1px var(--line); }
+.h-dp-grid button.on { background: var(--navy); color: #fff; font-weight: 700; }
+.h-dp-grid button:disabled { color: #c3c8ce; cursor: default; }
 .h-form .h-did { margin-top: 10px; }
 .h-form .h-foot { display: flex; align-items: center; gap: 14px; margin-top: 10px; }
 .h-form .h-amt { margin-right: auto; font-weight: 600; }
 .hourly-box .h-final { margin-top: 12px; display: grid; gap: 8px; }
 .hourly-box .h-signed { margin: 12px 0 0; font-size: 14px; }
-@media (max-width: 420px) { .h-form .h-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .h-form .h-grid label:first-child { grid-column: 1 / -1; } }
+@media (max-width: 420px) { .h-form .h-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .h-form .h-grid > :first-child { grid-column: 1 / -1; } }
 
 /* v45: hourly shift rows on a phone: the note is one line ("…", tap for all of it); Edit + × always fit */
 .hourly-box .h-row > .h-what { white-space: normal; min-width: 0; flex: 1 1 auto; }

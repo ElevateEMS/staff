@@ -223,7 +223,7 @@ function hourlyForm(c, ed) {
   const h = c.hourly, hrs = hoursOf(hm(ed.start), hm(ed.end)), max = h.end < S.me.today ? h.end : S.me.today;
   return `<li class="day editing h-form">
     <div class="h-grid">
-      <label>Date<input type="date" data-hf="date" min="${h.start}" max="${max}" value="${esc(ed.date)}"></label>
+      <div class="h-dl h-dp"><span>Date</span><button type="button" class="h-date ${S.hDp ? 'on' : ''}" data-act="hDp">${esc(longDay(ed.date))}</button>${S.hDp ? hDpCal(ed.date, h.start, max) : ''}</div>
       <label>Start<input type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="0900" data-hf="start" value="${esc(ed.start)}"></label>
       <label>End<input type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="1200" data-hf="end" value="${esc(ed.end)}"></label>
     </div>
@@ -231,6 +231,21 @@ function hourlyForm(c, ed) {
     <div class="h-foot"><span class="h-amt">${hrs ? `${hrs} hrs · ${money(hrs * h.rate)}` : ''}</span>
       <button class="link" data-act="hCancel">Cancel</button><button class="btn primary small" data-act="hSave" ${S.busy ? 'disabled' : ''}>${S.busy ? 'Saving…' : 'Save'}</button></div>
   </li>`;
+}
+// (Dec 29) The hours form's date: our own calendar (not the phone's), only days in this pay period up to today.
+const hIso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+function hDpCal(value, min, max) {
+  const [y, m] = S.hDp.m.split('-').map(Number), first = new Date(y, m - 1, 1), days = new Date(y, m, 0).getDate();
+  const cells = Array.from({ length: first.getDay() }, () => '<span></span>');
+  for (let i = 1; i <= days; i++) {
+    const iso = hIso(new Date(y, m - 1, i)), off = iso < min || iso > max;
+    cells.push(`<button type="button" class="${iso === value ? 'on' : ''}${iso === S.me.today ? ' today' : ''}" ${off ? 'disabled' : `data-act="hDpPick" data-iso="${iso}"`}>${i}</button>`);
+  }
+  while (cells.length < 42) cells.push('<span></span>');
+  const prev = hIso(new Date(y, m - 1, 0)) >= min, next = hIso(new Date(y, m, 1)) <= max;
+  return `<div class="h-dp-pop"><div class="h-dp-head"><button type="button" data-act="hDpNav" data-n="-1" ${prev ? '' : 'disabled'} aria-label="Previous month">‹</button>
+    <b>${first.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</b><button type="button" data-act="hDpNav" data-n="1" ${next ? '' : 'disabled'} aria-label="Next month">›</button></div>
+    <div class="h-dp-grid">${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(x => `<i>${x}</i>`).join('')}${cells.join('')}</div></div>`;
 }
 // Each day: date (+ scheduled hours) with the amount (or a tag) on the right; role + rate under it; then one row of
 // worked times with the button on the right.
@@ -593,6 +608,7 @@ document.addEventListener('submit', async e => {
 document.addEventListener('click', async e => {
   const el = e.target.closest('[data-act]');
   if (S.menu && (!el || el.dataset.act !== 'menu')) { S.menu = false; if (!el) { render(); return; } }
+  if (S.hDp && !e.target.closest('.h-dp')) { S.hDp = null; if (!el) { render(); return; } } // (a tap outside the calendar closes it)
   if (!el) return;
   const d = el.dataset;
   switch (d.act) {
@@ -626,7 +642,10 @@ document.addEventListener('click', async e => {
     case 'cancelEdit': delete S.edit[d.k]; render(); break;
     case 'hNew': S.hEdit = { cohort: d.cohort, row: 0, date: S.me.today, start: '', end: '', did: '' }; render(); break;
     case 'hEdit': { const x = hShift(d.cohort, d.row); S.hEdit = { cohort: d.cohort, row: Number(d.row), date: x.date, start: mil(x.start), end: mil(x.end), did: x.did || '' }; render(); break; }
-    case 'hCancel': S.hEdit = null; render(); break;
+    case 'hCancel': S.hEdit = null; S.hDp = null; render(); break;
+    case 'hDp': S.hDp = S.hDp ? null : { m: S.hEdit.date.slice(0, 7) }; render(); break;
+    case 'hDpNav': { const [y, m] = S.hDp.m.split('-').map(Number), x = new Date(y, m - 1 + Number(d.n), 1); S.hDp.m = hIso(x).slice(0, 7); render(); break; }
+    case 'hDpPick': S.hEdit.date = d.iso; S.hDp = null; render(); break;
     case 'hSave': {
       const ed = S.hEdit; if (!ed) break;
       const start = hm(ed.start), end = hm(ed.end);
