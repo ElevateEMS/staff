@@ -146,6 +146,9 @@ legend { font-size: 15px; font-weight: 600; padding: 0 6px; }
 .cert { color: var(--muted); line-height: 1.4; margin: 0; }
 form.w9 { gap: 12px; }
 
+.banner.blue { background: #eaf2f8; color: #14405e; border-color: #bcd3e4; border-left-color: #2f6e9c; }
+.cert-ec { margin: 4px 0 12px; }
+.cert-foot { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .banner.orange { background: #fff1e6; color: #8a3d0e; border-color: #f6c7a3; border-left-color: #e07a2f; }
 /* W-9 as the document */
 .w9-box { padding: 12px; }

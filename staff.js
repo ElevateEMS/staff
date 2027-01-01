@@ -143,7 +143,7 @@ function homeView() {
         <button data-act="refresh" ${S.loadingMe ? 'disabled' : ''}>${S.loadingMe ? 'Checking…' : 'Check for changes'}</button>
         <button data-act="signout">Sign out</button></div>` : ''}</div></header>
   <nav class="tabs">${TABS.map(([k, l]) => `<button class="${S.tab === k ? 'on' : ''}" data-act="tab" data-t="${k}">${l}</button>`).join('')}</nav></div>
-  <main class="wrap">${S.tab !== 'w9' && m.w9 && !m.w9.on ? `<div class="banner w9-banner orange"><span>Please fill out your W-9 so we have it on file.</span><button class="btn small primary" data-act="tab" data-t="w9">Fill out W-9</button></div>` : ''}${homeTip()}
+  <main class="wrap">${S.tab !== 'w9' && m.w9 && !m.w9.on ? `<div class="banner w9-banner orange"><span>Please fill out your W-9 so we have it on file.</span><button class="btn small primary" data-act="tab" data-t="w9">Fill out W-9</button></div>` : ''}${certBanner(m)}${homeTip()}
     ${({ time: timeView, schedule: scheduleView, avail: availView, pay: payView, info: infoView, w9: w9View }[S.tab] || timeView)()}</main>`;
 }
 
@@ -375,9 +375,29 @@ function payView() {
       : '<p class="empty">Nothing paid yet.</p>'}</section>`;
 }
 
+// VAOEMS cert (Jan 2027): asked once, for the CEU hours Bella scans for the days they teach. "I don't have a cert number"
+// also counts as an answer (the banner stops); they can add or change it in My info any time (EC later, etc.).
+const CERT_LEVELS = [['A', 'EMR'], ['B', 'EMT'], ['C', 'AEMT'], ['E', 'Paramedic']];
+function certBanner(m) {
+  if (m.cert || ['w9', 'info'].includes(S.tab)) return '';
+  return `<div class="banner w9-banner blue"><span>Add your VAOEMS cert number so you get CEU hours for the days you teach.</span><button class="btn small primary" data-act="tab" data-t="info">Add cert #</button></div>`;
+}
+function certBox() {
+  const c = S.me.cert || null, lvl = c && c.level ? c.level : '';
+  const ids = c && c.num ? [c.level + c.num, ...(c.ec ? ['F' + c.num] : [])] : [];
+  return `<section class="box"><div class="box-head"><h2>VAOEMS cert</h2>${ids.length ? '<span class="tag sage">On file ✓</span>' : c && c.none ? '' : '<span class="tag honey">Needed</span>'}</div>
+    <p class="small">${ids.length ? `For your CEU hours: <b>${ids.join(' and ')}</b>.` : c && c.none ? 'You told us you don’t have a cert number. Got one now? Add it here.' : 'For the CEU hours you get for the days you teach.'}</p>
+    <form data-form="cert">
+      <label class="field">Cert level<select id="cLevel" name="cLevel" required><option value="">Pick one</option>${CERT_LEVELS.map(([v, l]) => `<option value="${v}" ${v === lvl ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      ${field('cNum', 'Cert number (9 digits, no letter in front)', 'text', `value="${esc(c && c.num ? c.num : '')}" inputmode="numeric" autocomplete="off" required`)}
+      <label class="radio cert-ec"><input type="checkbox" id="cEc" name="cEc" ${c && c.ec ? 'checked' : ''}> VAOEMS Education Coordinator (EC)</label>
+      <div class="cert-foot"><button class="btn primary" ${S.busy ? 'disabled' : ''}>Save</button>${c && c.none ? '' : `<button type="button" class="link" data-act="certNone" ${S.busy ? 'disabled' : ''}>I don’t have a cert number</button>`}</div>
+    </form></section>`;
+}
+
 function infoView() {
   const i = S.me.info, em = i.emergency || {}, w9 = S.me.w9 || {};
-  return `<section class="box"><div class="box-head"><h2>W-9</h2>${w9.on ? '<span class="tag sage">On file ✓</span>' : '<span class="tag honey">Needed</span>'}</div>
+  return `${certBox()}<section class="box"><div class="box-head"><h2>W-9</h2>${w9.on ? '<span class="tag sage">On file ✓</span>' : '<span class="tag honey">Needed</span>'}</div>
     ${w9.on ? `<p class="small">Your W-9 is on file (sent ${longDay(w9.date)}). <button class="link" data-act="tab" data-t="w9">My info changed? Update my W-9</button></p>`
       : `<p class="small">Bella and Nick need a W-9 from everyone they pay. It takes about two minutes.</p><button class="btn primary small" data-act="tab" data-t="w9">Fill out W-9</button>`}
   </section>
@@ -585,6 +605,9 @@ document.addEventListener('submit', async e => {
     else if (kind === 'reset') {
       if (v('pw1') !== v('pw2')) throw new Error('Those two passwords don\'t match.');
       signedIn(await call('reset', { token: S.resetToken, password: v('pw1') }));
+    } else if (kind === 'cert') {
+      S.me = await call('saveCert', { level: v('cLevel'), num: v('cNum'), ec: !!(f.querySelector('#cEc') || {}).checked }); keepMe(S.me);
+      S.vals = {}; toast('Saved. Thank you!');
     } else if (kind === 'info') {
       S.me = await call('saveInfo', { phone: v('phone'), email: v('email'), emergency: { name: v('emName'), phone: v('emPhone'), relation: v('emRel') } }); keepMe(S.me);
       S.vals = {}; toast('Saved.');
@@ -638,6 +661,12 @@ document.addEventListener('click', async e => {
     }
     case 'w9sign': { const png = await signPad('Sign your W-9', w9Data().name); if (png) { w9Data().png = png; render(); } break; }
     case 'w9send': sendW9(); break;
+    case 'certNone': {
+      if (S.busy) break;
+      S.busy = true; render();
+      try { S.me = await call('saveCert', { none: true }); keepMe(S.me); toast('Saved. We won’t ask again.'); } catch (e) { toast(e.message); }
+      S.busy = false; render(); break;
+    }
     case 'edit': { const [cohort, date] = d.k.split('|'); const day = findDay(cohort, date); S.edit[d.k] = { start: mil(day.start), end: mil(day.end) }; render(); break; }
     case 'cancelEdit': delete S.edit[d.k]; render(); break;
     case 'hNew': S.hEdit = { cohort: d.cohort, row: 0, date: S.me.today, start: '', end: '', did: '' }; render(); break;
@@ -819,7 +848,7 @@ function signPad(title, note, doneLabel = 'Sign') {
 function sampleCall(action, p) {
   const t = new Date(), iso = d => d.toISOString().slice(0, 10), back = n => { const d = new Date(t); d.setDate(d.getDate() - n); return iso(d); };
   const me = () => ({
-    name: 'Jason Kearney', today: iso(t), w9: { on: !!window.sampleW9, date: iso(t) }, requester: 'Elevate EMS, LLC\n8401 Mayland Dr #6015\nRichmond, VA 23294', rates: { 'EC & Equivalent': 35, 'Non-Certified Instructor': 30, Assistant: 25, Patient: 17.5 },
+    name: 'Jason Kearney', today: iso(t), w9: { on: !!window.sampleW9, date: iso(t) }, cert: window.sampleCert || null, requester: 'Elevate EMS, LLC\n8401 Mayland Dr #6015\nRichmond, VA 23294', rates: { 'EC & Equivalent': 35, 'Non-Certified Instructor': 30, Assistant: 25, Patient: 17.5 },
     info: { phone: '804-555-0123', email: 'jason@example.com', emergency: { name: 'Jane Kearney', phone: '609-555-0100', relation: 'Mom' } },
     cohorts: [{ cohort: 'Spring 2027', total: 255, unpaid: 255, paid: false, flats: [],
       hourly: window.sampleHourly || (window.sampleHourly = { what: 'Academy Week prep', rate: 17.5, start: back(10), end: back(-5), setUp: true, signed: false, wasSigned: false, signedAt: '',
@@ -839,6 +868,7 @@ function sampleCall(action, p) {
   if (action === 'login' || action === 'setupAccount' || action === 'reset') return Promise.resolve({ session: 'sample', name: 'Jason Kearney' });
   if (action === 'forgot') return Promise.resolve({ message: 'If that email has an account, a reset link is on its way. It works for an hour.' });
   if (action === 'submitW9') { window.sampleW9 = p.pdf; return Promise.resolve(me()); }
+  if (action === 'saveCert') { window.sampleCert = p.none ? { none: true } : { num: String(p.num).replace(/\D/g, ''), level: p.level, ec: p.ec }; return Promise.resolve(me()); }
   if (action === 'saveAvail') { window.SAVES = (window.SAVES || 0) + 1; const wk = me().avail.find(w => w.cohort === p.cohort); (p.days || []).forEach(x => Object.assign(wk.days.find(y => y.date === x.date), { s: x.s, note: x.note, by: '' })); return new Promise(r => setTimeout(() => r({ avail: {} }), 900)); }
   if (action === 'hourlySave' || action === 'hourlyDelete' || action === 'hourlySign') {
     const h = window.sampleHourly;
